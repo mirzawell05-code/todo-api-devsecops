@@ -8,13 +8,22 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Обновляем системные пакеты базового образа (закрывает известные CVE,
+# для которых в Debian уже вышли исправления, например libzstd1)
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 # Непривилегированный пользователь и каталог для базы данных
 RUN groupadd --system app \
     && useradd --system --gid app --no-create-home --shell /usr/sbin/nologin app \
     && mkdir /data && chown app:app /data
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# После установки зависимостей удаляем pip: в работающем приложении он не нужен,
+# а его встроенные библиотеки (urllib3, msgpack, pkg_resources) содержат CVE
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip uninstall -y pip
 
 COPY app ./app
 COPY wsgi.py .
