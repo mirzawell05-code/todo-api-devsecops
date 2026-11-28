@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Мои задачи{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Мои задачи</h1>
+
+  <form method="post" action="{{ url_for('todos.add') }}" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input name="title" placeholder="Новая задача" required maxlength="200">
+    <button type="submit">Добавить</button>
+  </form>
+
+  <form method="get" class="row">
+    <input name="q" value="{{ q }}" placeholder="Поиск по задачам">
+    <button type="submit" class="secondary">Найти</button>
+  </form>
+  {% if q %}<p class="muted">Результаты поиска: «{{ q }}»</p>{% endif %}
+
+  <ul class="todos">
+    {% for t in todos %}
+      <li class="{{ 'done' if t['done'] }}">
+        <form method="post" action="{{ url_for('todos.toggle', todo_id=t['id']) }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="check" aria-label="Отметить">{{ '✓' if t['done'] else '' }}</button>
+        </form>
+        <span class="title">{{ t['title'] }}</span>
+        <form method="post" action="{{ url_for('todos.delete', todo_id=t['id']) }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="link danger">Удалить</button>
+        </form>
+      </li>
+    {% else %}
+      <li class="empty">Задач пока нет</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

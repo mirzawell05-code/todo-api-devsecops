@@ -1,13 +1,5 @@
-"""Юнит-тесты для To-Do API. Запускаются CI на каждый push."""
-import pytest
-from app.main import app
-
-
-@pytest.fixture
-def client():
-    app.config["TESTING"] = True
-    with app.test_client() as client:
-        yield client
+"""Функциональные тесты To-Do."""
+from .conftest import get_csrf, login, register
 
 
 def test_health(client):
@@ -16,46 +8,67 @@ def test_health(client):
     assert response.get_json()["status"] == "ok"
 
 
-def test_get_empty_todos(client):
-    response = client.get("/todos")
+def test_register_and_login(client):
+    assert register(client).status_code == 302
+    response = login(client)
+    assert response.status_code == 302
+    assert response.headers["Location"] == "/"
+
+
+def test_index_shows_user_todos(auth_client):
+    token = get_csrf(auth_client, "/")
+    auth_client.post("/todos/add", data={"title": "Изучить CI/CD", "csrf_token": token})
+    html = auth_client.get("/").get_data(as_text=True)
+    assert "Изучить CI/CD" in html
+
+
+def test_api_empty_list(auth_client):
+    response = auth_client.get("/api/todos")
     assert response.status_code == 200
     assert response.get_json() == []
 
 
-def test_create_todo(client):
-    response = client.post("/todos", json={"title": "Изучить CI/CD"})
+def test_api_create(auth_client):
+    response = auth_client.post("/api/todos", json={"title": "Тест"},
+                                headers={"X-CSRFToken": auth_client.csrf})
     assert response.status_code == 201
     data = response.get_json()
-    assert data["title"] == "Изучить CI/CD"
+    assert data["title"] == "Тест"
     assert data["done"] is False
-    assert "id" in data
 
 
-def test_create_todo_without_title_fails(client):
-    response = client.post("/todos", json={})
+def test_api_create_without_title_fails(auth_client):
+    response = auth_client.post("/api/todos", json={},
+                                headers={"X-CSRFToken": auth_client.csrf})
     assert response.status_code == 400
 
 
-def test_update_todo(client):
-    create_resp = client.post("/todos", json={"title": "Тест"})
-    todo_id = create_resp.get_json()["id"]
+def test_api_update(auth_client):
+    h = {"X-CSRFToken": auth_client.csrf}
+    todo_id = auth_client.post("/api/todos", json={"title": "A"}, headers=h).get_json()["id"]
+    response = auth_client.patch(f"/api/todos/{todo_id}", json={"done": True}, headers=h)
+    assert response.status_code == 200
+    assert response.get_json()["done"] is True
 
-    update_resp = client.patch(f"/todos/{todo_id}", json={"done": True})
-    assert update_resp.status_code == 200
-    assert update_resp.get_json()["done"] is True
 
-
-def test_update_nonexistent_todo(client):
-    response = client.patch("/todos/9999", json={"done": True})
+def test_api_update_nonexistent(auth_client):
+    response = auth_client.patch("/api/todos/9999", json={"done": True},
+                                 headers={"X-CSRFToken": auth_client.csrf})
     assert response.status_code == 404
 
 
-def test_delete_todo(client):
-    create_resp = client.post("/todos", json={"title": "Удалить меня"})
-    todo_id = create_resp.get_json()["id"]
+def test_api_delete(auth_client):
+    h = {"X-CSRFToken": auth_client.csrf}
+    todo_id = auth_client.post("/api/todos", json={"title": "B"}, headers=h).get_json()["id"]
+    assert auth_client.delete(f"/api/todos/{todo_id}", headers=h).status_code == 204
+    ids = [t["id"] for t in auth_client.get("/api/todos").get_json()]
+    assert todo_id not in ids
 
-    delete_resp = client.delete(f"/todos/{todo_id}")
-    assert delete_resp.status_code == 204
 
-    get_resp = client.get("/todos")
-    assert todo_id not in [t["id"] for t in get_resp.get_json()]
+def test_search(auth_client):
+    h = {"X-CSRFToken": auth_client.csrf}
+    auth_client.post("/api/todos", json={"title": "купить молоко"}, headers=h)
+    auth_client.post("/api/todos", json={"title": "сдать курсовую"}, headers=h)
+    html = auth_client.get("/?q=курсов").get_data(as_text=True)
+    assert "сдать курсовую" in html
+    assert "купить молоко" not in html

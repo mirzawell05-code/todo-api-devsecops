@@ -1,0 +1,23 @@
+# Локальный запуск: docker compose up --build
+# SECRET_KEY берётся из файла .env (см. .env.example), в репозиторий не попадает
+services:
+  app:
+    build: .
+    ports:
+      - "5000:5000"
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is not set, see .env.example}
+      DATABASE_PATH: /data/todo.db
+    volumes:
+      - todo-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+
+volumes:
+  todo-data:

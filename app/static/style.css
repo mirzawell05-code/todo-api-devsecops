@@ -1,0 +1,59 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: #f4f5f7;
+  color: #1f2328;
+}
+a { color: #2f5bd3; text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+.topbar {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 14px 24px; background: #1f2328; color: #fff;
+}
+.topbar a { color: #fff; margin-left: 16px; }
+.brand { font-weight: 600; margin-left: 0 !important; }
+.user { opacity: .75; margin-right: 8px; }
+
+.container { max-width: 640px; margin: 32px auto; padding: 0 16px; }
+.card { background: #fff; border-radius: 12px; padding: 24px 28px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.card.narrow { max-width: 380px; margin: 0 auto; }
+h1 { font-size: 22px; margin: 0 0 18px; }
+
+label { display: block; margin-bottom: 14px; font-size: 14px; color: #57606a; }
+input {
+  width: 100%; padding: 10px 12px; margin-top: 6px;
+  border: 1px solid #d0d7de; border-radius: 8px; font-size: 15px;
+}
+input:focus { outline: 2px solid #2f5bd3; border-color: transparent; }
+
+button {
+  padding: 10px 16px; border: 0; border-radius: 8px;
+  background: #2f5bd3; color: #fff; font-size: 15px; cursor: pointer;
+}
+button:hover { background: #2549ab; }
+button.secondary { background: #eaeef2; color: #1f2328; }
+button.link { background: none; color: inherit; padding: 0; font-size: 14px; }
+button.link.danger { color: #cf222e; }
+
+.row { display: flex; gap: 8px; margin-bottom: 12px; }
+.row input { margin-top: 0; }
+.inline { display: inline; }
+
+.flash { background: #fff8c5; border: 1px solid #e3d26f; padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; }
+.muted { color: #57606a; font-size: 14px; }
+
+.todos { list-style: none; padding: 0; margin: 16px 0 0; }
+.todos li {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 4px; border-bottom: 1px solid #eaeef2;
+}
+.todos .title { flex: 1; word-break: break-word; }
+.todos li.done .title { text-decoration: line-through; color: #8c959f; }
+.todos .empty { color: #8c959f; justify-content: center; }
+.check {
+  width: 24px; height: 24px; padding: 0; border-radius: 6px;
+  background: #fff; border: 2px solid #8c959f; color: #1a7f37; font-size: 14px;
+}
+li.done .check { border-color: #1a7f37; }
