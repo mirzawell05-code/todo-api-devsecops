@@ -1,0 +1,320 @@
+# DevSecOps CI/CD-конвейер
+#
+#  1. Тесты и линтер ─┐
+#  2. Gitleaks       ─┤
+#  3. SAST           ─┼─► 5. Сборка + Trivy image ─► 6. DAST (ZAP) ─► 7. Публикация образа
+#  4. SCA            ─┘
+#
+# Security gate: каждая стадия падает при найденной уязвимости,
+# и следующие стадии (включая публикацию) не запускаются.
+# Сторонние actions закреплены по SHA коммита — защита от подмены тега.
+
+name: DevSecOps pipeline
+
+on:
+  push:
+    branches: [main, vulnerable]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Минимальные права токена по умолчанию (принцип наименьших привилегий)
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.13"
+  IMAGE: ghcr.io/${{ github.repository }}
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.76.2
+  ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:stable
+
+jobs:
+  # ─────────────────────────── 1 ───────────────────────────
+  tests:
+    name: "1. Unit & security tests"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint (flake8)
+        run: flake8 --max-line-length=100 app tests wsgi.py
+
+      - name: Run tests (pytest)
+        run: pytest -v --junitxml=reports/pytest.xml
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-pytest
+          path: reports/
+
+  # ─────────────────────────── 2 ───────────────────────────
+  secrets:
+    name: "2. Secrets scan (Gitleaks)"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # вся история: секрет мог попасть в старый коммит
+          persist-credentials: false
+
+      - name: Gitleaks
+        run: |
+          mkdir -p reports
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" "$GITLEAKS_IMAGE" \
+            git /repo --redact --verbose \
+            --report-format sarif --report-path /repo/reports/gitleaks.sarif
+
+      - name: Upload SARIF to Security tab
+        if: always() && hashFiles('reports/gitleaks.sarif') != ''
+        continue-on-error: true  # для приватного репо без GHAS вкладка недоступна
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: reports/gitleaks.sarif
+          category: gitleaks
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-gitleaks
+          path: reports/
+
+  # ─────────────────────────── 3 ───────────────────────────
+  sast:
+    name: "3. SAST (Semgrep + Bandit)"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install scanners
+        run: pip install semgrep==1.187.0 "bandit[sarif]==1.9.4"
+
+      - name: Semgrep
+        run: |
+          mkdir -p reports
+          semgrep scan --metrics=off \
+            --config p/python --config p/flask --config p/secrets \
+            --sarif-output=reports/semgrep.sarif \
+            --error app wsgi.py
+
+      - name: Bandit
+        if: always()
+        run: |
+          bandit -r app wsgi.py -f sarif -o reports/bandit.sarif --exit-zero
+          bandit -r app wsgi.py --severity-level medium
+
+      - name: Upload Semgrep SARIF
+        if: always() && hashFiles('reports/semgrep.sarif') != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: reports/semgrep.sarif
+          category: semgrep
+
+      - name: Upload Bandit SARIF
+        if: always() && hashFiles('reports/bandit.sarif') != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: reports/bandit.sarif
+          category: bandit
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-sast
+          path: reports/
+
+  # ─────────────────────────── 4 ───────────────────────────
+  sca:
+    name: "4. SCA (pip-audit + Trivy fs)"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: pip-audit (уязвимые зависимости Python)
+        run: |
+          pip install pip-audit==2.10.1
+          mkdir -p reports
+          pip-audit -r requirements.txt --desc on -f json -o reports/pip-audit.json \
+            || { pip-audit -r requirements.txt --desc on; exit 1; }
+
+      - name: Trivy fs (зависимости, секреты, ошибки Dockerfile)
+        if: always()
+        run: |
+          mkdir -p reports && chmod 777 reports
+          docker run --rm -v "$PWD:/src" "$TRIVY_IMAGE" fs \
+            --scanners vuln,secret,misconfig --skip-dirs /src/tests \
+            --format sarif --output /src/reports/trivy-fs.sarif /src
+          docker run --rm -v "$PWD:/src" "$TRIVY_IMAGE" fs \
+            --scanners vuln,secret,misconfig --skip-dirs /src/tests \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /src
+
+      - name: Upload Trivy SARIF
+        if: always() && hashFiles('reports/trivy-fs.sarif') != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: reports/trivy-fs.sarif
+          category: trivy-fs
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-sca
+          path: reports/
+
+  # ─────────────────────────── 5 ───────────────────────────
+  build:
+    name: "5. Build & scan image (Trivy)"
+    needs: [tests, secrets, sast, sca]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build -t "$IMAGE:${{ github.sha }}" .
+
+      - name: Trivy image scan
+        run: |
+          mkdir -p reports && chmod 777 reports
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/reports:/reports" \
+            "$TRIVY_IMAGE" image --format table --output /reports/trivy-image.txt \
+            "$IMAGE:${{ github.sha }}"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE:${{ github.sha }}"
+
+      - name: Save image for next jobs
+        run: docker save "$IMAGE:${{ github.sha }}" | gzip > image.tar.gz
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: image.tar.gz
+          retention-days: 1
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-trivy-image
+          path: reports/
+
+  # ─────────────────────────── 6 ───────────────────────────
+  dast:
+    name: "6. DAST (OWASP ZAP)"
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+
+      - name: Start application (staging)
+        run: |
+          gunzip -c image.tar.gz | docker load
+          # Одноразовый ключ, генерируется на каждый прогон и нигде не хранится
+          docker run -d --name app -p 5000:5000 \
+            -e SECRET_KEY="$(openssl rand -hex 32)" \
+            "$IMAGE:${{ github.sha }}"
+          for i in $(seq 1 30); do
+            curl -fs http://localhost:5000/health && exit 0
+            sleep 1
+          done
+          docker logs app
+          exit 1
+
+      - name: ZAP baseline scan
+        run: |
+          mkdir -p zap && chmod 777 zap
+          cp .zap/rules.tsv zap/
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" "$ZAP_IMAGE" \
+            zap-baseline.py -t http://localhost:5000 -c rules.tsv \
+            -r zap-report.html -J zap-report.json -I
+
+      - name: Upload ZAP report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-zap
+          path: zap/
+
+      - name: Stop application
+        if: always()
+        run: docker rm -f app || true
+
+  # ─────────────────────────── 7 ───────────────────────────
+  publish:
+    name: "7. Publish image (GHCR)"
+    needs: dast
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    # Ручное одобрение: Settings → Environments → production → Required reviewers
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image
+        run: |
+          gunzip -c image.tar.gz | docker load
+          docker tag "$IMAGE:${{ github.sha }}" "$IMAGE:latest"
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:latest"
