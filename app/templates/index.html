@@ -14,7 +14,7 @@
     <input name="q" value="{{ q }}" placeholder="Поиск по задачам">
     <button type="submit" class="secondary">Найти</button>
   </form>
-  {% if q %}<p class="muted">Результаты поиска: «{{ q }}»</p>{% endif %}
+  {% if q %}<p class="muted">Результаты поиска: «{{ q|safe }}»</p>{% endif %}
 
   <ul class="todos">
     {% for t in todos %}
@@ -23,7 +23,8 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="check" aria-label="Отметить">{{ '✓' if t['done'] else '' }}</button>
         </form>
-        <span class="title">{{ t['title'] }}</span>
+        {# VULN-3 (демо): |safe отключает экранирование. Ловят тесты TC-03, TC-04 #}
+        <span class="title">{{ t['title']|safe }}</span>
         <form method="post" action="{{ url_for('todos.delete', todo_id=t['id']) }}" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="link danger">Удалить</button>

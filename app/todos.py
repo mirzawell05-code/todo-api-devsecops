@@ -38,10 +38,11 @@ def _get_own_todo(todo_id):
 def _list_todos(search=None):
     db = get_db()
     if search:
+        # VULN-2 (демо): ввод пользователя подставлен прямо в SQL.
+        # Ловят: Semgrep и Bandit B608 (стадия 3), тест TC-02 (стадия 1)
         return db.execute(
             "SELECT id, title, done FROM todos "
-            "WHERE user_id = ? AND title LIKE ? ORDER BY id",
-            (g.user["id"], f"%{search}%"),
+            f"WHERE user_id = {g.user['id']} AND title LIKE '%{search}%' ORDER BY id"
         ).fetchall()
     return db.execute(
         "SELECT id, title, done FROM todos WHERE user_id = ? ORDER BY id",

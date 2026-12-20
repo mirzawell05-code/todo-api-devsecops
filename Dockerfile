@@ -28,7 +28,9 @@ RUN pip install --no-cache-dir -r requirements.txt \
 COPY app ./app
 COPY wsgi.py .
 
-USER app
+# VULN-6 (демо): строка USER убрана, приложение работает от root.
+# Ловит: Trivy fs, проверка конфигурации Dockerfile (стадия 4)
+# USER app
 
 EXPOSE 5000
 VOLUME ["/data"]
