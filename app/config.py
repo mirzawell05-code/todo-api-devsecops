@@ -3,6 +3,8 @@ import os
 import secrets
 from datetime import timedelta
 
+DEFAULT_SECRET_KEY = "9f2c7e1a4b8d3f60c5e2a7b9d1f4c8e3a6b0d2f5e8c1a4b7"
+
 # Общие настройки безопасности — одинаковые для тестов и продакшена
 BASE = {
     "SESSION_COOKIE_HTTPONLY": True,
@@ -24,10 +26,9 @@ def load_config(test_config=None):
         cfg.update(test_config)
         return cfg
 
-    secret_key = os.environ.get("SECRET_KEY")
-    if not secret_key:
-        # Без ключа приложение не стартует: так ключ не попадёт в код
-        raise RuntimeError("Переменная окружения SECRET_KEY не задана")
+    # VULN-1 (демо): ключ «зашит» в код как значение по умолчанию.
+    # Ловит: Gitleaks (стадия 2), тест TC-14 (стадия 1)
+    secret_key = os.environ.get("SECRET_KEY", DEFAULT_SECRET_KEY)
 
     cfg.update({
         "SECRET_KEY": secret_key,
