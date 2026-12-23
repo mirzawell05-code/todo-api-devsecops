@@ -81,8 +81,10 @@ jobs:
       - name: Gitleaks
         run: |
           mkdir -p reports
+          # --log-opts=HEAD: проверяется вся история именно этой ветки (или PR),
+          # а не чужих веток. Иначе секрет из демо-ветки vulnerable ронял бы все PR.
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" "$GITLEAKS_IMAGE" \
-            git /repo --redact --verbose \
+            git /repo --redact --verbose --log-opts=HEAD \
             --report-format sarif --report-path /repo/reports/gitleaks.sarif
 
       - name: Upload SARIF to Security tab
