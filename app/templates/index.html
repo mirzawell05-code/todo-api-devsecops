@@ -1,36 +1,83 @@
 {% extends "base.html" %}
 {% block title %}Мои задачи{% endblock %}
 {% block content %}
+{% set total = todos|length %}
+{% set done_count = todos|selectattr('done')|list|length %}
+<section class="page-head">
+  <div>
+    <h1>Мои задачи</h1>
+    <p class="muted">Привет, {{ g.user['username'] }}! Задачи видите только вы.</p>
+  </div>
+</section>
+
+<section class="stats" aria-label="Статистика">
+  <div class="stat">
+    <span class="stat-value">{{ total }}</span>
+    <span class="stat-label">{{ 'найдено' if q else 'всего' }}</span>
+  </div>
+  <div class="stat stat-done">
+    <span class="stat-value">{{ done_count }}</span>
+    <span class="stat-label">выполнено</span>
+  </div>
+  <div class="stat stat-left">
+    <span class="stat-value">{{ total - done_count }}</span>
+    <span class="stat-label">осталось</span>
+  </div>
+  {% if total %}
+  <div class="progress-wrap">
+    <progress class="progress" value="{{ done_count }}" max="{{ total }}">{{ done_count }} из {{ total }}</progress>
+    <span class="progress-text">{{ (done_count * 100 / total)|round|int }}% готово</span>
+  </div>
+  {% endif %}
+</section>
+
 <section class="card">
-  <h1>Мои задачи</h1>
-
-  <form method="post" action="{{ url_for('todos.add') }}" class="row">
+  <form method="post" action="{{ url_for('todos.add') }}" class="add-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input name="title" placeholder="Новая задача" required maxlength="200">
-    <button type="submit">Добавить</button>
+    <input name="title" placeholder="Что нужно сделать?" required maxlength="200" aria-label="Новая задача">
+    <button type="submit" class="btn-primary">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <span>Добавить</span>
+    </button>
   </form>
 
-  <form method="get" class="row">
-    <input name="q" value="{{ q }}" placeholder="Поиск по задачам">
-    <button type="submit" class="secondary">Найти</button>
+  <form method="get" class="search-form">
+    <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    <input name="q" value="{{ q }}" placeholder="Поиск по задачам" aria-label="Поиск">
+    <button type="submit" class="btn-soft">Найти</button>
   </form>
-  {% if q %}<p class="muted">Результаты поиска: «{{ q }}»</p>{% endif %}
+  {% if q %}
+    <p class="search-info">Результаты поиска: «{{ q }}» · <a href="{{ url_for('todos.index') }}">сбросить</a></p>
+  {% endif %}
 
   <ul class="todos">
     {% for t in todos %}
-      <li class="{{ 'done' if t['done'] }}">
+      <li class="todo {{ 'done' if t['done'] }}">
         <form method="post" action="{{ url_for('todos.toggle', todo_id=t['id']) }}" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="check" aria-label="Отметить">{{ '✓' if t['done'] else '' }}</button>
+          <button type="submit" class="check" aria-label="{{ 'Вернуть в работу' if t['done'] else 'Отметить выполненной' }}">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
         </form>
         <span class="title">{{ t['title'] }}</span>
         <form method="post" action="{{ url_for('todos.delete', todo_id=t['id']) }}" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="link danger">Удалить</button>
+          <button type="submit" class="btn-icon danger" aria-label="Удалить">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10.5 10.5v6M13.5 10.5v6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="btn-icon-text">Удалить</span>
+          </button>
         </form>
       </li>
     {% else %}
-      <li class="empty">Задач пока нет</li>
+      <li class="empty">
+        <svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">
+          <rect x="14" y="10" width="36" height="46" rx="6" fill="currentColor" opacity=".08"/>
+          <rect x="14" y="10" width="36" height="46" rx="6" fill="none" stroke="currentColor" stroke-width="2"/>
+          <path d="M23 24h18M23 32h18M23 40h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <p class="empty-title">{{ 'Ничего не найдено' if q else 'Задач пока нет' }}</p>
+        <p class="muted">{{ 'Попробуйте другой запрос.' if q else 'Добавьте первую задачу в поле выше.' }}</p>
+      </li>
     {% endfor %}
   </ul>
 </section>
